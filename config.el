@@ -19,13 +19,8 @@
 ;; - `doom-serif-font' -- for the `fixed-pitch-serif' face
 ;;
 ;; See 'C-h v doom-font' for documentation and more examples of what they
-;; accept. For example:
-;;  :weight 'semi-light
-;; (setq doom-font (font-spec :family "Comic Mono" :size 15))
+;; accept.
 (setq doom-font (font-spec :family "JetBrains Mono" :size 15))
-;; (setq doom-font (font-spec :family "GohuFont 14 Nerd Font Mono" :size 14))
-;; (setq doom-font (font-spec :family "Px437 IBM VGA 8x16" :size 12))
-;;      doom-variable-pitch-font (font-spec :family "Fira Sans" :size 13))
 ;;
 ;; If you or Emacs can't find your font, use 'M-x describe-font' to look them
 ;; up, `M-x eval-region' to execute elisp code, and 'M-x doom/reload-font' to
@@ -34,11 +29,8 @@
 
 ;; There are two ways to load a theme. Both assume the theme is installed and
 ;; available. You can either set `doom-theme' or manually load a theme with the
-;; `load-theme' function. This is the default:
+;; `load-theme' function.
 (setq doom-theme 'gruber-darker)
-;; (setq doom-theme 'quiet)
-
-;; (setq doom-theme 'doom-one)
 
 ;; Specify both a dark and light theme, like so and Doom will choose which one
 ;; to load based on your system light/dark setting:
@@ -116,7 +108,7 @@
 (map! :n "M-l" (cmd! (enlarge-window-horizontally 2))
       :n "M-h" (cmd! (shrink-window-horizontally 2)))
 
-;; C-= / C-- (text-scale) her basista %20 yerine %5 buyutsun/kucultsun
+;; C-= / C-- (text-scale) her basista %20 buyutsun/kucultsun
 (setq text-scale-mode-step 1.20)
 
 ;; Tab mesafesi 4 bosluk; girintiler de bosluklarla yapilsin
@@ -138,14 +130,15 @@
 ;; nil = Doom geneliyle ayni: girintideyken hizala, baska yerde bosluk ekle.
 (setq c-tab-always-indent nil)
 
-;; Dikey girinti cizgileri (:ui indent-guides -> indent-bars)
-;; Her 4 boslukluk seviyede ince bir dikey cizgi; imlecin bulundugu seviye vurgulu.
+;; Girinti vurgusu (:ui indent-guides -> indent-bars)
+;; Normal seviyelerde cizgi yok; sadece imlecin bulundugu girinti seviyesinde
+;; ince, kesintisiz bir dikey cizgi gorunur.
 (after! indent-bars
   (setq indent-bars-width-frac 0.1
         indent-bars-pad-frac 0.1
         indent-bars-color '(shadow :face-bg nil :blend 0.5)
-        indent-bars-pattern "."            ; kesintisiz cizgi
-        indent-bars-highlight-current-depth '(:blend 0.9)
+        indent-bars-pattern " "            ; bos desen = normal cizgiler cizilmez
+        indent-bars-highlight-current-depth '(:pattern "." :blend 0.9) ; aktif seviye: kesintisiz cizgi
         indent-bars-display-on-blank-lines t
         indent-bars-starting-column 0))
 
@@ -234,35 +227,6 @@
                                   (evil-normal-state-p))
                          (evil-insert-state)))))
 
-;; ---------------------------------------------------------------------------
-;; wdired: dired buffer'ini metin editoru gibi duzenle.
-;;   `i'            -> duzenleme modu (buffer yazilabilir olur, normal modda kalir)
-;;   vim komutlari  -> cw, ciw, A, I, :s/.../.../, multiple-cursors vs.
-;;   `:w' / `ZZ'    -> degisiklikleri diske uygula (rename)
-;;   `:q!' / `ZQ'   -> degisiklikleri iptal et
-;; ESC artik duzenleme modundan cikmaz, sadece normal moda doner.
-(after! wdired
-  (setq wdired-allow-to-change-permissions t
-        wdired-create-parent-directories t
-        wdired-use-dired-vertical-movement 'sometimes)) ; j/k dosya adinin basina gitsin
-
-(after! dired
-  ;; Doom'un "ESC ile wdired'den cik" hook'unu kaldir
-  (remove-hook 'doom-escape-hook #'+dired-wdired-exit-h))
-
-(after! (evil-collection wdired)
-  ;; evil-collection'in normal moddaki <escape> -> wdired-exit baglamasini kaldir
-  (evil-define-key* 'normal wdired-mode-map (kbd "<escape>") nil)
-  (evil-define-key* 'normal wdired-mode-map (kbd "ESC") nil))
-
-;; wdired'de :q / :q! degisiklikleri iptal etsin, :wq / :x uygulasin (pencere kapanmasin)
-(defadvice! +wdired-evil-quit-a (fn &rest args)
-  :around #'evil-quit
-  (if (derived-mode-p 'wdired-mode) (wdired-abort-changes) (apply fn args)))
-(defadvice! +wdired-evil-save-and-close-a (fn &rest args)
-  :around #'evil-save-and-close
-  (if (derived-mode-p 'wdired-mode) (wdired-finish-edit) (apply fn args)))
-
 ;; evil-surround: S( / S[ / S{ bosluksuz sarsin: ( ifade ) yerine (ifade)
 (after! evil-surround
   (setq-default evil-surround-pairs-alist
@@ -270,3 +234,168 @@
                           (?\[ . ("[" . "]"))
                           (?\{ . ("{" . "}")))
                         (default-value 'evil-surround-pairs-alist))))
+
+;;; ------------------------------------------------------------------
+;;; Language documentation (man): C / C++ / CUDA / Verilog / x86 + RISC-V asm
+;;; Keys: SPC c k  or  K   (Doom's +lookup/documentation)
+;;;       SPC c K          prompt for a name
+;;; ~/.local/bin/doc-which picks the section; pages live in ~/.local/share/man
+;;; ------------------------------------------------------------------
+
+(defvar +doc-which-executable (expand-file-name "~/.local/bin/doc-which")
+  "Path to the doc-which helper script.")
+
+(defvar-local +doc-asm-arch nil
+  "ISA of this assembly buffer: `x86' or `riscv'. nil = guess from the text.
+Set it as a file-local variable to override, e.g. ;; -*- +doc-asm-arch: riscv -*-")
+(put '+doc-asm-arch 'safe-local-variable #'symbolp)
+
+(defun +doc-asm-arch ()
+  "Return `riscv' or `x86' for the current assembly buffer (cached)."
+  (or +doc-asm-arch
+      (setq +doc-asm-arch
+            (if (and buffer-file-name
+                     (string-match-p "riscv\\|rv32\\|rv64" buffer-file-name))
+                'riscv
+              (save-excursion
+                (let ((case-fold-search t)
+                      (end (min (point-max) 200000))
+                      (rv 0) (x86 0))
+                  (goto-char (point-min))
+                  (while (re-search-forward
+                          "\\_<\\(?:a[0-7]\\|t[0-6]\\|s1[01]\\|s[0-9]\\|ra\\|zero\\|ecall\\|addi\\|jalr?\\|auipc\\|lui\\)\\_>"
+                          end t)
+                    (setq rv (1+ rv)))
+                  (goto-char (point-min))
+                  (while (re-search-forward
+                          "%[re]?[a-d]x\\|%[re]?[sb]p\\|%[re]?[sd]i\\|%r[0-9]\\|%[xyz]mm\\|\\_<\\(?:[re][a-d]x\\|[re][sb]p\\|[re][sd]i\\|[xyz]mm[0-9]+\\|[dq]word\\)\\_>"
+                          end t)
+                    (setq x86 (1+ x86)))
+                  (if (> rv x86) 'riscv 'x86)))))))
+
+(defun +doc-word-at-point ()
+  "Symbol at point; in assembly buffers keep dots (fmadd.s, amoadd.w.aqrl)."
+  (if (derived-mode-p 'asm-mode 'nasm-mode 'masm-mode)
+      (save-excursion
+        (skip-chars-backward "[:alnum:]._")
+        (skip-chars-forward ".")
+        (let ((beg (point)))
+          (skip-chars-forward "[:alnum:]._")
+          (let ((w (buffer-substring-no-properties beg (point))))
+            (unless (string-empty-p w) w))))
+    (thing-at-point 'symbol t)))
+
+(defun +doc-filetype ()
+  "Language name to pass to doc-which for the current buffer."
+  (cond ((and buffer-file-name
+              (string-match-p "\\.cuh?\\'" buffer-file-name)) "cuda")
+        ((derived-mode-p 'cuda-mode) "cuda")
+        ((derived-mode-p 'c++-mode) "cpp")
+        ((derived-mode-p 'c-mode) "c")
+        ((derived-mode-p 'verilog-mode) "verilog")
+        ((derived-mode-p 'asm-mode 'nasm-mode 'masm-mode)
+         (if (eq (+doc-asm-arch) 'riscv) "riscv" "asm"))
+        (t "")))
+
+(defun +doc-resolve (word)
+  "Return \"name(section)\" for WORD, or nil when there is no page."
+  (when (and word (not (string-empty-p word))
+             (file-executable-p +doc-which-executable))
+    ;; resolve the filetype in the *current* buffer, before with-temp-buffer
+    ;; makes a fundamental-mode buffer current
+    (let ((ft (+doc-filetype)))
+      (with-temp-buffer
+        (when (eq 0 (call-process +doc-which-executable nil t nil ft word))
+          (let ((s (string-trim (buffer-string))))
+            (unless (string-empty-p s) s)))))))
+
+(defun +doc/man-at-point (&optional identifier)
+  "Open the man page for the symbol at point, or for IDENTIFIER."
+  (interactive)
+  (let* ((word (or identifier
+                   (+doc-word-at-point)
+                   (read-string "Doc: ")))
+         (page (+doc-resolve word)))
+    (if page
+        (progn (man page) t)
+      (message "No documentation found for %s%s" word
+               (if (string= (+doc-filetype) "verilog")
+                   "  (SystemVerilog keywords have no official man pages; 7vl = Verilator warnings)"
+                 ""))
+      nil)))
+
+(defun +doc/man-prompt ()
+  "Prompt for a page name (defaults to the symbol at point) and open it."
+  (interactive)
+  (let* ((def (+doc-word-at-point))
+         (word (read-string (if def (format "Doc (%s): " def) "Doc: ")
+                            nil nil def)))
+    (+doc/man-at-point word)))
+
+;; .v / .sv / .vh / .svh -> verilog-mode
+(add-to-list 'auto-mode-alist '("\\.s?vh?\\'" . verilog-mode))
+
+;; make SPC c k and K use this handler
+(set-lookup-handlers! '(c-mode c++-mode cuda-mode verilog-mode asm-mode nasm-mode)
+  :documentation #'+doc/man-at-point)
+
+;; SPC c K -> prompt (SPC s k stays with dash docsets)
+(map! :leader :desc "Man/doc lookup (prompt)" "c K" #'+doc/man-prompt)
+
+;;; ------------------------------------------------------------------
+;;; hl-todo: TODO / FIXME / FIX ME / XXX ... highlighted in comments
+;;; The :ui hl-todo module (init.el) already turns on
+;;; `global-hl-todo-mode'; this only extends its keyword list.
+;;; Keywords are regexps and are matched inside comments (and strings).
+;;; SPC s t / `hl-todo-occur' lists them, M-x hl-todo-next jumps.
+;;; ------------------------------------------------------------------
+
+(after! hl-todo
+  ;; a trailing ":" is highlighted along with the keyword, but isn't required
+  (setq hl-todo-require-punctuation nil
+        hl-todo-highlight-punctuation ":")
+  (dolist (kw '(("FIX ?ME" error bold)      ; FIXME and FIX ME
+                ("XXX+"     font-lock-constant-face bold)
+                ("WIP"      warning bold)
+                ("OPTIMIZE" warning bold)
+                ("TEMP"     warning bold)))
+    (setf (alist-get (car kw) hl-todo-keyword-faces nil nil #'equal)
+          (cdr kw))))
+
+
+;;; ---------------------------------------------------------------------------
+;;; Syntax checking'i tek komutla ac/kapa
+;;
+;; `M-x syntax-checking-mode' => kullanilmayan degisken altcizgileri, hata
+;; fringe isaretleri, popup mesajlari vs. tamamen acilir/kapanir (global).
+;; `SPC t s' ayni komutu calistirir.
+
+(define-minor-mode syntax-checking-mode
+  "Globally toggle on-the-fly syntax checking (flycheck).
+
+Enabling turns on `global-flycheck-mode' and rechecks the current
+buffer; disabling turns flycheck off in every buffer and removes the
+leftover error overlays (underlines), fringe marks and popups."
+  :global t
+  :group 'flycheck
+  :lighter nil
+  (if syntax-checking-mode
+      (progn
+        (global-flycheck-mode +1)
+        (when (bound-and-true-p flycheck-mode)
+          (ignore-errors (flycheck-buffer))))
+    (global-flycheck-mode -1)
+    (dolist (buf (buffer-list))
+      (with-current-buffer buf
+        (when (bound-and-true-p flycheck-mode)
+          (flycheck-mode -1))
+        (when (fboundp 'flycheck-delete-all-overlays)
+          (ignore-errors (flycheck-delete-all-overlays)))))))
+
+;; Doom flycheck'i `doom-first-buffer' ile acar; mod degiskenini gercek
+;; duruma esitle, yoksa ilk toggle ters yonde calisir.
+(add-hook! 'doom-first-buffer-hook :append
+  (defun +syntax-checking-sync-h ()
+    (setq syntax-checking-mode (bound-and-true-p global-flycheck-mode))))
+
+(map! :leader :desc "Syntax checking" "t s" #'syntax-checking-mode)
