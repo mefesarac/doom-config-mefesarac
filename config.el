@@ -236,13 +236,14 @@
                         (default-value 'evil-surround-pairs-alist))))
 
 ;;; ------------------------------------------------------------------
-;;; Language documentation (man): C / C++ / CUDA / Verilog / x86 + RISC-V asm
+;;; Language documentation (man): C / C++ / CUDA / x86 + RISC-V asm
 ;;; Keys: SPC c k  or  K   (Doom's +lookup/documentation)
 ;;;       SPC c K          prompt for a name
-;;; ~/.local/bin/doc-which picks the section; pages live in ~/.local/share/man
+;;; docs/doc-which (in this repo) picks the section; pages live in
+;;; ~/.local/share/man. Install them with docs/install-docs.sh
 ;;; ------------------------------------------------------------------
 
-(defvar +doc-which-executable (expand-file-name "~/.local/bin/doc-which")
+(defvar +doc-which-executable (expand-file-name "docs/doc-which" doom-user-dir)
   "Path to the doc-which helper script.")
 
 (defvar-local +doc-asm-arch nil
@@ -292,7 +293,6 @@ Set it as a file-local variable to override, e.g. ;; -*- +doc-asm-arch: riscv -*
         ((derived-mode-p 'cuda-mode) "cuda")
         ((derived-mode-p 'c++-mode) "cpp")
         ((derived-mode-p 'c-mode) "c")
-        ((derived-mode-p 'verilog-mode) "verilog")
         ((derived-mode-p 'asm-mode 'nasm-mode 'masm-mode)
          (if (eq (+doc-asm-arch) 'riscv) "riscv" "asm"))
         (t "")))
@@ -318,10 +318,7 @@ Set it as a file-local variable to override, e.g. ;; -*- +doc-asm-arch: riscv -*
          (page (+doc-resolve word)))
     (if page
         (progn (man page) t)
-      (message "No documentation found for %s%s" word
-               (if (string= (+doc-filetype) "verilog")
-                   "  (SystemVerilog keywords have no official man pages; 7vl = Verilator warnings)"
-                 ""))
+      (message "No documentation found for %s" word)
       nil)))
 
 (defun +doc/man-prompt ()
@@ -336,7 +333,7 @@ Set it as a file-local variable to override, e.g. ;; -*- +doc-asm-arch: riscv -*
 (add-to-list 'auto-mode-alist '("\\.s?vh?\\'" . verilog-mode))
 
 ;; make SPC c k and K use this handler
-(set-lookup-handlers! '(c-mode c++-mode cuda-mode verilog-mode asm-mode nasm-mode)
+(set-lookup-handlers! '(c-mode c++-mode cuda-mode asm-mode nasm-mode)
   :documentation #'+doc/man-at-point)
 
 ;; SPC c K -> prompt (SPC s k stays with dash docsets)

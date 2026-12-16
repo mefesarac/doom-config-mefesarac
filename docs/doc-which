@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# doc-which - find the right man page for a word; prints "NAME(SECTION)".
+#
+#   doc-which <filetype> <word>
+#
+# filetype: c | cpp | c++ | cuda | asm (x86) | riscv | "" (search all)
+# On exit 0, stdout holds something like "cudaMalloc(3cuda)".
+# For C++ it fetches and caches the cppreference page through cppman first.
+#
+# Page sources:
+#   3        -> manpages-dev (official Linux man-pages, C library)
+#   3cuda    -> generated from the doxygen text in NVIDIA's headers
+#   3 (std::)-> cppman / cppreference.com
+#   7 (x86-*)-> Intel SDM instruction reference, via felixcloutier.com
+#               (github.com/ttmo-O/x86-manpages)
+#   7 (riscv-*) -> RISC-V International's riscv-unified-db (gen-riscv-man.py)
+set -uo pipefail
+
+ft="${1:-}"
+word="${2:-}"
+[ -z "$word" ] && exit 1
+
+have_man() { man -w -s "$1" -- "$2" >/dev/null 2>&1; }
+
+# cppman may not be on PATH (e.g. when an editor spawns us from a desktop
+# session), so fall back to its venv location.
+CPPMAN="$(command -v cppman 2>/dev/null || true)"
+[ -z "$CPPMAN" ] && [ -x "$HOME/.venvs/cppman/bin/cppman" ] \
+  && CPPMAN="$HOME/.venvs/cppman/bin/cppman"
+
+try_sections() {
+  local w="$1"; shift
+  local s
+  for s in "$@"; do
+    if have_man "$s" "$w"; then
+      printf '%s(%s)\n' "$w" "$s"
+      return 0
+    fi
+  done
+  return 1
+}
+
+try_cppman() {
+  local w="$1"
+  [ -n "$CPPMAN" ] && [ -x "$CPPMAN" ] || return 1
+  if have_man 3 "$w"; then printf '%s(3)\n' "$w"; return 0; fi
+  # fetch into the cache (output discarded), then ask mandb again
+  PAGER=cat "$CPPMAN" "$w" >/dev/null 2>&1
+  if have_man 3 "$w"; then printf '%s(3)\n' "$w"; return 0; fi
+  # retry with the std:: prefix
+  case "$w" in
+    std::*) : ;;
+    *)
+      PAGER=cat "$CPPMAN" "std::$w" >/dev/null 2>&1
+      if have_man 3 "std::$w"; then printf 'std::%s(3)\n' "$w"; return 0; fi
+      ;;
+  esac
+  return 1
+}
+
+case "$ft" in
+  c)
+    try_sections "$word" 3 2 3posix 7 1 && exit 0
+    ;;
+  cpp|c++|cc)
+    case "$word" in
+      std::*|*'<'*) try_cppman "$word" && exit 0 ;;
+    esac
+    try_sections "$word" 3 2 3posix && exit 0
+    try_cppman "$word" && exit 0
+    ;;
+  cuda)
+    try_sections "$word" 3cuda 3 2 && exit 0
+    try_cppman "$word" && exit 0
+    ;;
+  riscv|riscv32|riscv64|rv)
+    w="$(printf '%s' "$word" | tr '[:upper:]' '[:lower:]')"
+    have_man 7 "riscv-$w" && { printf 'riscv-%s(7)\n' "$w"; exit 0; }
+    # ordering/rounding suffixes: amoadd.w.aqrl -> amoadd.w, lr.w.aq -> lr.w
+    v="$w"
+    while [ "${v%.*}" != "$v" ]; do
+      v="${v%.*}"
+      have_man 7 "riscv-$v" && { printf 'riscv-%s(7)\n' "$v"; exit 0; }
+    done
+    try_sections "$w" 3 2 && exit 0
+    ;;
+  asm|nasm|gas|masm|x86)
+    # mnemonics are case-insensitive: MOV == mov
+    w="$(printf '%s' "$word" | tr '[:upper:]' '[:lower:]')"
+    try_x86() { have_man 7 "x86-$1" && { printf 'x86-%s(7)\n' "$1"; exit 0; }; }
+    try_x86 "$w"
+    # VEX/EVEX forms share the legacy page: vaddps -> addps
+    case "$w" in v?*) try_x86 "${w#v}" ;; esac
+    # AT&T operand-size suffix: movl, addq, pushw, movb ...
+    case "$w" in *[bwlq]) try_x86 "${w%?}" ;; esac
+    # AT&T sign/zero extension: movslq -> movsxd, movzbl -> movzx, movsbw -> movsx
+    case "$w" in
+      movslq|movsl) try_x86 movsxd ;;
+      movs[bw][wlq]) try_x86 movsx ;;
+      movz[bw][wlq]) try_x86 movzx ;;
+      cltq) try_x86 cdqe ;; cqto) try_x86 cqo ;; cltd) try_x86 cdq ;; cwtl) try_x86 cwde ;;
+    esac
+    # condition-code families: jne -> jcc, cmovge -> cmovcc, setz -> setcc ...
+    case "$w" in
+      j*)     try_x86 jcc ;;
+      cmov*)  try_x86 cmovcc ;;
+      set*)   try_x86 setcc ;;
+      fcmov*) try_x86 fcmovcc ;;
+      loop*)  try_x86 loopcc ;;
+    esac
+    try_sections "$w" 3 2 && exit 0
+    ;;
+  *)
+    try_sections "$word" 3cuda 3 2 1 7 8 && exit 0
+    ;;
+esac
+
+# last resort: let man pick the section
+if man -w -- "$word" >/dev/null 2>&1; then
+  printf '%s\n' "$word"
+  exit 0
+fi
+exit 1
